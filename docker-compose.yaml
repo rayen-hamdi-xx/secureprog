@@ -1,0 +1,100 @@
+version: '3.8'
+
+services:
+  # 1. AI Engine 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: security_ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    mem_limit: 6g
+    ports:
+      - "11434:11434"
+    networks:
+      - security_net
+    restart: always
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        # Start Ollama in the background
+        /bin/ollama serve &
+        
+        # Wait for Ollama to be ready
+        until ollama list > /dev/null 2>&1; do
+          echo "Waiting for Ollama to start..."
+          sleep 2
+        done
+        
+        # Check if deepseek-coder is already downloaded
+        if ! ollama list | grep -q "deepseek-coder:6.7b"; then
+          echo "Pulling deepseek-coder model..."
+          ollama pull deepseek-coder:6.7b
+        else
+          echo "deepseek-coder model already exists"
+        fi
+        
+        # Keep the container running
+        wait
+
+  # 3. Database
+  db:
+    image: postgres:15
+    mem_limit: 0.4g
+    container_name: security_db
+    environment:
+      - POSTGRES_DB=security_db
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=securepass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - security_net
+
+  # 4. Backend (Django)
+  backend:
+    mem_limit: 0.4g
+    build: ./backend
+    container_name: security_django
+    # We add a delay to ensure Ollama has time to initialize
+    command: >
+      sh -c "echo 'Waiting for DB...'; sleep 5;
+             python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+    volumes:
+      - ./backend:/app
+      - ./demo_data:/demo_data  
+    ports:
+      - "8000:8000"
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - DATABASE_URL=postgres://admin:securepass@db:5432/security_db
+      - POSTGRES_DB=security_db
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=securepass
+    depends_on:
+      - ollama
+      - db
+    networks:
+      - security_net
+
+  # 5. Frontend
+  frontend:
+    mem_limit: 0.4g
+    build: ./frontend
+    container_name: security_frontend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules # Prevents your local node_modules from overriding the container's
+    ports:
+      - "5173:5173"
+    environment:
+      # This points to your Django Backend
+      - VITE_API_URL=http://localhost:8000 
+    networks:
+      - security_net
+volumes:
+  ollama_data:
+  postgres_data:
+
+networks:
+  security_net:

@@ -1,0 +1,13 @@
+django>=5.0
+djangorestframework
+django-cors-headers
+psycopg2-binary      # The database adapter
+requests             # To talk to Ollama
+markdown             # For generating reports
+tree-sitter
+tree-sitter-python
+tree-sitter-java
+tree-sitter-javascript
+chromadb
+langchain-community
+langchain-ollama
